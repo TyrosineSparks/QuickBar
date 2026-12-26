@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>QuickBar</AssemblyName>
+    <RootNamespace>QuickBar</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>TyrosineSparks</Authors>
+    <Product>QuickBar</Product>
+    <Description>Windows 11 mouse-gesture taskbar window switcher with live DWM thumbnails</Description>
+    <Copyright>Copyright (c) 2026 TyrosineSparks</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="QuickBar.Tests\**" />
+    <EmbeddedResource Remove="QuickBar.Tests\**" />
+    <None Remove="QuickBar.Tests\**" />
+    <Page Remove="QuickBar.Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="QuickBar.Tests" />
+  </ItemGroup>
+
+</Project>

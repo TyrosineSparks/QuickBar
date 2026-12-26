@@ -1,0 +1,402 @@
+<Window x:Class="QuickBar.UI.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="QuickBar 设置"
+        Width="540"
+        Height="680"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="CanMinimize"
+        Background="#181A20"
+        Foreground="#F0F3F8"
+        FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E6EAF2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#E6EAF2" />
+            <Setter Property="Margin" Value="0,4,0,4" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#2A2F3D" />
+            <Setter Property="Foreground" Value="#F0F3F8" />
+            <Setter Property="BorderBrush" Value="#3D4457" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#363D4F" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#232834" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#0EA5E9" />
+            <Setter Property="BorderBrush" Value="#38BDF8" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style TargetType="Border" x:Key="SectionCard">
+            <Setter Property="Background" Value="#20232C" />
+            <Setter Property="BorderBrush" Value="#2E3342" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <ControlTemplate x:Key="DarkComboBoxToggleButton" TargetType="ToggleButton">
+            <Grid>
+                <Border x:Name="Border"
+                        Background="#16181F"
+                        BorderBrush="#3A4357"
+                        BorderThickness="1"
+                        CornerRadius="6" />
+                <Path x:Name="Arrow"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Margin="0,0,10,0"
+                      Data="M 0 0 L 4 4 L 8 0"
+                      Stroke="#C5D0E0"
+                      StrokeThickness="1.6"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"
+                      IsHitTestVisible="False" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Border" Property="Background" Value="#1C2029" />
+                    <Setter TargetName="Border" Property="BorderBrush" Value="#60CDFF" />
+                    <Setter TargetName="Arrow" Property="Stroke" Value="#FFFFFF" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter TargetName="Border" Property="Background" Value="#1C2029" />
+                    <Setter TargetName="Border" Property="BorderBrush" Value="#60CDFF" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#E6EAF2" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBorder"
+                                Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="4"
+                                Margin="2,1">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#2C3548" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#0EA5E9" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#F0F3F8" />
+            <Setter Property="Background" Value="#16181F" />
+            <Setter Property="BorderBrush" Value="#3A4357" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton"
+                                          Template="{StaticResource DarkComboBoxToggleButton}"
+                                          Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press" />
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              Margin="10,3,28,3"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left"
+                                              TextElement.Foreground="#F0F3F8" />
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Grid x:Name="DropDown"
+                                      SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}"
+                                      MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                      Margin="0,3,0,0">
+                                    <Border x:Name="DropDownBorder"
+                                            Background="#1C2029"
+                                            BorderBrush="#3A4357"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="2">
+                                        <ScrollViewer Margin="0" SnapsToDevicePixels="True">
+                                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ContextMenu">
+            <Setter Property="Background" Value="#1C2029" />
+            <Setter Property="BorderBrush" Value="#3A4357" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#E6EAF2" />
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#E6EAF2" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="MenuBorder"
+                                Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="4">
+                            <ContentPresenter ContentSource="Header"
+                                              RecognizesAccessKey="True"
+                                              VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="MenuBorder" Property="Background" Value="#2C3548" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#6C7689" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+            <StackPanel>
+                <TextBlock Text="QuickBar 偏好设置"
+                           FontSize="20"
+                           FontWeight="SemiBold"
+                           Margin="2,0,0,4" />
+                <TextBlock Text="按住触发键并移动即可快速切换任务栏窗口；短按自动补发原始按键，右键或 Esc 取消。"
+                           FontSize="12"
+                           Foreground="#9AA3B5"
+                           TextWrapping="Wrap"
+                           Margin="2,0,0,14" />
+
+                <!-- 触发与模式 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="触发按键与浏览模式" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="触发按键" FontSize="13" />
+                            <ComboBox x:Name="TriggerCombo" Grid.Column="1" Height="30" FontSize="13" />
+                        </Grid>
+                        <TextBlock Text="提示：中键与侧键均启用死区拦截和短按补发，不会触发浏览器/Word 滚屏或资源管理器误返回。"
+                                   FontSize="11.5"
+                                   Foreground="#8DA0B8"
+                                   TextWrapping="Wrap"
+                                   Margin="120,0,0,10" />
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="多窗口模式" FontSize="13" />
+                            <ComboBox x:Name="NavModeCombo" Grid.Column="1" Height="30" FontSize="13" />
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="多显示器范围" FontSize="13" />
+                            <ComboBox x:Name="MonitorScopeCombo" Grid.Column="1" Height="30" FontSize="13" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 灵敏度 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="手势灵敏度" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="移动死区" FontSize="13" />
+                            <Slider x:Name="DeadzoneSlider" Grid.Column="1" Minimum="6" Maximum="80" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
+                            <TextBlock x:Name="DeadzoneLabel" Grid.Column="2" HorizontalAlignment="Right" Foreground="#60CDFF" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="横向步长" FontSize="13" />
+                            <Slider x:Name="HStepSlider" Grid.Column="1" Minimum="20" Maximum="300" TickFrequency="2" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
+                            <TextBlock x:Name="HStepLabel" Grid.Column="2" HorizontalAlignment="Right" Foreground="#60CDFF" />
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="纵向步长" FontSize="13" />
+                            <Slider x:Name="VStepSlider" Grid.Column="1" Minimum="20" Maximum="300" TickFrequency="2" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
+                            <TextBlock x:Name="VStepLabel" Grid.Column="2" HorizontalAlignment="Right" Foreground="#60CDFF" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 行为选项 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="行为选项" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <CheckBox x:Name="PreserveAutoScrollCheck" Content="中键上下拖动时保留网页/文档自动翻页（仅左右拖动触发 QuickBar）" />
+                        <CheckBox x:Name="WheelSubCheck" Content="二维模式下允许滚轮切换子窗口" />
+                        <CheckBox x:Name="WrapAroundCheck" Content="首尾循环（关闭则到达边界停止）" />
+                        <CheckBox x:Name="IncludePinnedCheck" Content="包含已固定但未启动的任务栏图标" />
+                        <CheckBox x:Name="CurrentDesktopCheck" Content="仅显示当前虚拟桌面的窗口" />
+                        <CheckBox x:Name="DisableFullscreenCheck" Content="全屏或无边框全屏状态下自动禁用" />
+                        <CheckBox x:Name="StartWithWindowsCheck" Content="开机自动启动 QuickBar" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 进程黑名单 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="进程黑名单（禁用触发）" FontSize="14" FontWeight="SemiBold" />
+                            <Button x:Name="ResetBlacklistButton"
+                                    Content="恢复默认"
+                                    DockPanel.Dock="Right"
+                                    Padding="8,3"
+                                    FontSize="12"
+                                    Click="OnResetBlacklistClick" />
+                        </DockPanel>
+                        <TextBlock Text="在此列表中的前台程序（例如 3D 建模、画布、引擎）不会触发 QuickBar，避免影响中键拖拽。"
+                                   FontSize="11.5"
+                                   Foreground="#9AA3B5"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8" />
+
+                        <ListBox x:Name="BlacklistBox"
+                                 Height="120"
+                                 Background="#16181F"
+                                 Foreground="#E6EAF2"
+                                 BorderBrush="#323848"
+                                 BorderThickness="1"
+                                 Margin="0,0,0,8" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="BlacklistInput"
+                                     Grid.Column="0"
+                                     Height="30"
+                                     VerticalContentAlignment="Center"
+                                     Padding="8,0"
+                                     Background="#16181F"
+                                     Foreground="#F0F3F8"
+                                     BorderBrush="#323848"
+                                     KeyDown="OnBlacklistInputKeyDown" />
+                            <Button Grid.Column="1" Content="添加" Margin="6,0,0,0" Click="OnAddBlacklistClick" />
+                            <Button x:Name="PickRunningButton" Grid.Column="2" Content="从运行中窗口添加" Margin="6,0,0,0" Click="OnPickRunningClick" />
+                            <Button Grid.Column="3" Content="移除" Margin="6,0,0,0" Click="OnRemoveBlacklistClick" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,12,0,0">
+            <Button Content="关闭" Width="88" Margin="0,0,10,0" Click="OnCloseClick" />
+            <Button Content="保存并应用" Width="116" Style="{StaticResource PrimaryButton}" Click="OnSaveClick" />
+        </StackPanel>
+    </Grid>
+</Window>

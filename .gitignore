@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+TestResults/
+*.nupkg
+*.snupkg
+
+# IDE / editor files
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
