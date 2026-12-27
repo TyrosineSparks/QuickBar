@@ -48,7 +48,9 @@ internal static class Program
         Run("TaskbarMatcher respects IncludePinnedApps flag", TestMatcherPinnedApps);
         Run("TaskbarMatcher preserves unmatched live windows", TestMatcherUnmatchedWindows);
         Run("TaskbarMatcher matches Word, DOpus, and UU style names/AUMIDs", TestMatcherRealWorldApps);
+        Run("TaskbarMatcher prevents short title substring stealing across apps", TestMatcherPreventsTitleSubstringStealing);
         Run("WindowActivatorService computes virtual desktop absolute coordinates", TestVirtualDesktopAbsoluteCoords);
+        Run("WindowActivatorService preserves fullscreen and maximized windows", TestActivatorFullscreenPreservationPolicy);
         Run("ThumbnailPopupWindow computes dynamic max visible cards", TestComputeMaxVisibleCards);
         Run("ThumbnailPopupWindow expands immediately on first multi-card transition", TestMultiCardPopupFirstFrameExpansion);
 
@@ -547,6 +549,75 @@ internal static class Program
         AssertEqual("uu", items[2].Windows[0].ProcessName, "UU at position 2");
     }
 
+    private static void TestMatcherPreventsTitleSubstringStealing()
+    {
+        var mon1 = new IntPtr(1);
+
+        // Case 1: Exact reproduction — QQ sits left of Antigravity while Antigravity's title contains "QQ".
+        var buttons1 = new List<TaskbarButtonInfo>
+        {
+            new(@"Appid:D:\QQ4Napchat\QQ.exe", @"D:\QQ4Napchat\QQ.exe", "QQ - 1 个运行窗口", RectInt.FromXYWH(500, 1032, 48, 48), mon1, 0, null),
+            new(@"Appid:C:\Apps\Antigravity.exe", @"C:\Apps\Antigravity.exe", "Antigravity - 1 个运行窗口", RectInt.FromXYWH(552, 1032, 48, 48), mon1, 1, null)
+        };
+        var windows1 = new List<WindowEntry>
+        {
+            new() { Hwnd = new IntPtr(101), ProcessName = "QQ", AppId = @"D:\QQ4Napchat\QQ.exe", ExePath = @"D:\QQ4Napchat\QQ.exe", FileDescription = "QQ", Title = "QQ", MonitorHandle = mon1, ZOrder = 2 },
+            new() { Hwnd = new IntPtr(102), ProcessName = "Antigravity", AppId = @"C:\Apps\Antigravity.exe", ExePath = @"C:\Apps\Antigravity.exe", FileDescription = "Antigravity", Title = "排查 QQ 图标无法循环问题 - Antigravity", MonitorHandle = mon1, ZOrder = 1, IsForeground = true }
+        };
+        var items1 = TaskbarMatcher.BuildTaskbarItems(buttons1, windows1, new AppSettings(), mon1);
+        AssertEqual(2, items1.Count, "Case 1: Both QQ and Antigravity must remain separate items");
+        AssertEqual(1, items1[0].Windows.Count, "Case 1: QQ must not steal Antigravity");
+        AssertEqual("QQ", items1[0].Windows[0].ProcessName, "Case 1: Item 0 is QQ");
+        AssertEqual(1, items1[1].Windows.Count, "Case 1: Antigravity has its own window");
+        AssertEqual("Antigravity", items1[1].Windows[0].ProcessName, "Case 1: Item 1 is Antigravity");
+
+        // Case 2: Even when Antigravity button has no AppId, QQ must not steal it and Antigravity matches via Pass 2/3.
+        var buttons2 = new List<TaskbarButtonInfo>
+        {
+            new(@"Appid:D:\QQ4Napchat\QQ.exe", @"D:\QQ4Napchat\QQ.exe", "QQ - 1 个运行窗口", RectInt.FromXYWH(500, 1032, 48, 48), mon1, 0, null),
+            new(string.Empty, string.Empty, "Antigravity", RectInt.FromXYWH(552, 1032, 48, 48), mon1, 1, null)
+        };
+        var items2 = TaskbarMatcher.BuildTaskbarItems(buttons2, windows1, new AppSettings(), mon1);
+        AssertEqual(2, items2.Count, "Case 2: QQ must not steal Antigravity when button AppId is empty");
+        AssertEqual(1, items2[0].Windows.Count, "Case 2: QQ retains only 1 window");
+        AssertEqual("Antigravity", items2[1].Windows[0].ProcessName, "Case 2: Antigravity matches its own button");
+
+        // Case 3: Filesystem path parent folder token must not false-match an unrelated app.
+        var helperBtn = new TaskbarButtonInfo(
+            @"Appid:D:\AntigravityProject\Tools\Helper.exe",
+            @"D:\AntigravityProject\Tools\Helper.exe",
+            "Helper",
+            RectInt.FromXYWH(600, 1032, 48, 48),
+            mon1,
+            0,
+            null);
+        var antigravityWin = new WindowEntry
+        {
+            Hwnd = new IntPtr(103),
+            ProcessName = "Antigravity",
+            AppId = @"C:\Apps\Antigravity.exe",
+            ExePath = @"C:\Apps\Antigravity.exe",
+            FileDescription = "Antigravity",
+            Title = "Workspace",
+            MonitorHandle = mon1
+        };
+        AssertTrue(!TaskbarMatcher.MatchesStrong(helperBtn, antigravityWin), "Case 3: Path folder name must not strongly match unrelated process");
+
+        // Case 4: Launcher-stub multi-window grouping (two steamwebhelper windows under Steam) still works.
+        var buttons4 = new List<TaskbarButtonInfo>
+        {
+            new(@"Appid:C:\Steam\steam.exe", @"C:\Steam\steam.exe", "Steam", RectInt.FromXYWH(652, 1032, 48, 48), mon1, 0, null)
+        };
+        var windows4 = new List<WindowEntry>
+        {
+            new() { Hwnd = new IntPtr(201), ProcessName = "steamwebhelper", AppId = "steam-web-1", ExePath = @"C:\Steam\bin\cef\cef.win7x64\steamwebhelper.exe", FileDescription = "Steam Client WebHelper", Title = "Steam", MonitorHandle = mon1, ZOrder = 1, IsForeground = true },
+            new() { Hwnd = new IntPtr(202), ProcessName = "steamwebhelper", AppId = "steam-web-2", ExePath = @"C:\Steam\bin\cef\cef.win7x64\steamwebhelper.exe", FileDescription = "Steam Client WebHelper", Title = "好友列表", MonitorHandle = mon1, ZOrder = 2 }
+        };
+        var items4 = TaskbarMatcher.BuildTaskbarItems(buttons4, windows4, new AppSettings(), mon1);
+        AssertEqual(1, items4.Count, "Case 4: Both steamwebhelper windows group into one Steam item");
+        AssertEqual(2, items4[0].Windows.Count, "Case 4: Steam item retains both child windows");
+    }
+
     private static void TestVirtualDesktopAbsoluteCoords()
     {
         var origin = WindowActivatorService.ComputeVirtualDesktopAbsoluteCoords(0, 0, 0, 0, 1920, 1080);
@@ -564,6 +635,17 @@ internal static class Program
         var centerMulti = WindowActivatorService.ComputeVirtualDesktopAbsoluteCoords(0, 540, -1920, 0, 3840, 1080);
         AssertTrue(centerMulti.AbsX is > 32700 and < 32900, $"Center X expected near 32776, got {centerMulti.AbsX}");
         AssertTrue(centerMulti.AbsY is > 32700 and < 32900, $"Center Y expected near 32798, got {centerMulti.AbsY}");
+    }
+
+    private static void TestActivatorFullscreenPreservationPolicy()
+    {
+        AssertEqual<int?>(null, WindowActivatorService.GetStage1ShowCommand(isMinimized: false, isVisible: true), "Visible window must not receive ShowWindow(SW_SHOW)");
+        AssertEqual<int?>(null, WindowActivatorService.GetStage1ShowCommand(isMinimized: true, isVisible: true), "Minimized window lets SwitchToThisWindow restore natively first");
+        AssertEqual<int?>(NativeMethods.SW_SHOW, WindowActivatorService.GetStage1ShowCommand(isMinimized: false, isVisible: false), "Hidden tray window still receives ShowWindow(SW_SHOW)");
+
+        AssertTrue(!WindowActivatorService.ShouldUseTopmostPulse(isTargetFullscreen: true, isAlreadyTopmost: false), "Fullscreen target must skip topmost pulse");
+        AssertTrue(!WindowActivatorService.ShouldUseTopmostPulse(isTargetFullscreen: false, isAlreadyTopmost: true), "Already-topmost target must skip topmost pulse");
+        AssertTrue(WindowActivatorService.ShouldUseTopmostPulse(isTargetFullscreen: false, isAlreadyTopmost: false), "Normal non-topmost target may use topmost pulse");
     }
 
     private static void TestComputeMaxVisibleCards()

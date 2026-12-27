@@ -71,6 +71,19 @@ internal sealed class TaskbarReaderService
             }
         }
 
+        foreach (TaskbarItem item in items.Where(i => i.Windows.Count > 1))
+        {
+            var procs = item.Windows
+                .Select(w => w.ProcessName)
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (procs.Count > 1)
+            {
+                DiagLog.Info($"  [MULTI-PROC] item={item.DisplayName} procs={string.Join(",", procs)}");
+            }
+        }
+
         return new TaskbarSnapshot
         {
             Items = items,
@@ -268,6 +281,24 @@ internal sealed class TaskbarReaderService
             trayWindows.Add(secondary);
         }
 
+        ReadAllTrays(trayWindows, settings, cursorMonitor, result);
+
+        // UIA can transiently return 0 buttons immediately after display wake or Explorer hiccup.
+        if (result.Count == 0 && trayWindows.Count > 0)
+        {
+            System.Threading.Thread.Sleep(25);
+            ReadAllTrays(trayWindows, settings, cursorMonitor, result);
+        }
+
+        return result;
+    }
+
+    private static void ReadAllTrays(
+        List<IntPtr> trayWindows,
+        AppSettings settings,
+        IntPtr cursorMonitor,
+        List<TaskbarButtonInfo> result)
+    {
         foreach (IntPtr trayHwnd in trayWindows)
         {
             IntPtr trayMonitor = NativeMethods.MonitorFromWindow(trayHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
@@ -288,13 +319,11 @@ internal sealed class TaskbarReaderService
 
                 ReadButtonsFromTrayElement(trayElement, trayMonitor, result);
             }
-            catch
+            catch (Exception ex)
             {
-                // UIA can fail transiently if Explorer restarts; fallback dock handles it cleanly.
+                DiagLog.Info($"UIA ReadTaskbarButtons warning: {ex.Message}");
             }
         }
-
-        return result;
     }
 
     private static void ReadButtonsFromTrayElement(

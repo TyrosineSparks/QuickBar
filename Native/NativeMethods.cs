@@ -75,6 +75,7 @@ internal static class NativeMethods
     public const uint GW_OWNER = 4;
     public const uint GA_ROOTOWNER = 3;
 
+    public static readonly IntPtr HWND_TOP = new(0);
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr HWND_NOTOPMOST = new(-2);
     public const uint SWP_NOSIZE = 0x0001;

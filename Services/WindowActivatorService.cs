@@ -33,13 +33,28 @@ internal sealed class WindowActivatorService
             return;
         }
 
-        // Stage 1: Restore/Show + SwitchToThisWindow + AttachThreadInput + SetForegroundWindow
-        NativeMethods.ShowWindow(target, isMinimized ? NativeMethods.SW_RESTORE : NativeMethods.SW_SHOW);
+        bool isVisible = NativeMethods.IsWindowVisible(target);
+
+        // Stage 1: Only call ShowWindow(SW_SHOW) for hidden/tray windows.
+        // Avoid calling SW_SHOW on visible fullscreen/maximized windows, and let SwitchToThisWindow
+        // perform native Alt+Tab restoration for minimized windows so fullscreen state is preserved.
+        int? showCmd = GetStage1ShowCommand(isMinimized, isVisible);
+        if (showCmd.HasValue)
+        {
+            NativeMethods.ShowWindow(target, showCmd.Value);
+        }
+
         NativeMethods.SwitchToThisWindow(target, true);
         TryAttachAndFocus(target);
 
         _ = FinishActivationWithFallbacksAsync(item, selectedWindow, target);
     }
+
+    internal static int? GetStage1ShowCommand(bool isMinimized, bool isVisible)
+        => !isMinimized && !isVisible ? NativeMethods.SW_SHOW : null;
+
+    internal static bool ShouldUseTopmostPulse(bool isTargetFullscreen, bool isAlreadyTopmost)
+        => !isTargetFullscreen && !isAlreadyTopmost;
 
     internal static (int AbsX, int AbsY) ComputeVirtualDesktopAbsoluteCoords(
         int pxX,
@@ -59,6 +74,24 @@ internal sealed class WindowActivatorService
         return (Math.Clamp(normX, 0, 65535), Math.Clamp(normY, 0, 65535));
     }
 
+    private static async Task<bool> WaitUntilActiveAsync(IntPtr target, uint targetPid, int maxWaitMs, int pollStepMs)
+    {
+        int elapsed = 0;
+        while (elapsed < maxWaitMs)
+        {
+            int delay = Math.Min(pollStepMs, maxWaitMs - elapsed);
+            await Task.Delay(delay);
+            elapsed += delay;
+
+            if (IsProcessOrWindowActive(target, targetPid))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static async Task FinishActivationWithFallbacksAsync(
         TaskbarItem item,
         WindowEntry selectedWindow,
@@ -66,36 +99,63 @@ internal sealed class WindowActivatorService
     {
         try
         {
-            await Task.Delay(45);
-            if (IsProcessOrWindowActive(target, selectedWindow.ProcessId))
+            if (await WaitUntilActiveAsync(target, selectedWindow.ProcessId, maxWaitMs: 125, pollStepMs: 25))
             {
                 DiagLog.Info($"Activate stage1 ok: {selectedWindow.ProcessName} (0x{target.ToInt64():X})");
                 return;
             }
 
-            // Stage 2: Topmost pulse (bypasses stubborn z-order without injecting synthetic keys)
-            NativeMethods.SetWindowPos(
-                target,
-                NativeMethods.HWND_TOPMOST,
-                0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_SHOWWINDOW);
-            NativeMethods.SetWindowPos(
-                target,
-                NativeMethods.HWND_NOTOPMOST,
-                0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_SHOWWINDOW);
+            // Stage 2: If still minimized after SwitchToThisWindow, fall back to SW_RESTORE.
+            if (NativeMethods.IsIconic(target))
+            {
+                NativeMethods.ShowWindow(target, NativeMethods.SW_RESTORE);
+            }
+
+            bool isTargetFullscreen = FullscreenDetector.IsWindowFullscreen(target);
+            bool isAlreadyTopmost = (NativeMethods.GetWindowLongPtr(target, NativeMethods.GWL_EXSTYLE).ToInt64() & NativeMethods.WS_EX_TOPMOST) != 0;
+            bool useTopmostPulse = ShouldUseTopmostPulse(isTargetFullscreen, isAlreadyTopmost);
+
+            if (useTopmostPulse)
+            {
+                // Topmost pulse bypasses stubborn z-order on normal windows without injecting synthetic keys.
+                uint swpFlags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE;
+                if (!NativeMethods.IsWindowVisible(target))
+                {
+                    swpFlags |= NativeMethods.SWP_SHOWWINDOW;
+                }
+
+                NativeMethods.SetWindowPos(target, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, swpFlags);
+                NativeMethods.SetWindowPos(target, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, swpFlags);
+            }
+            else
+            {
+                // Never toggle HWND_TOPMOST/HWND_NOTOPMOST on fullscreen or already-topmost windows,
+                // as that strips their z-order band and causes apps/browsers to exit fullscreen.
+                NativeMethods.SetWindowPos(
+                    target,
+                    NativeMethods.HWND_TOP,
+                    0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE);
+                NativeMethods.SwitchToThisWindow(target, true);
+            }
+
             TryAttachAndFocus(target);
 
-            await Task.Delay(45);
-            if (IsProcessOrWindowActive(target, selectedWindow.ProcessId))
+            if (await WaitUntilActiveAsync(target, selectedWindow.ProcessId, maxWaitMs: 80, pollStepMs: 20))
             {
-                DiagLog.Info($"Activate stage2 (topmost pulse) ok: {selectedWindow.ProcessName} (0x{target.ToInt64():X})");
+                string mode = useTopmostPulse ? "topmost pulse" : "fullscreen-safe";
+                DiagLog.Info($"Activate stage2 ({mode}) ok: {selectedWindow.ProcessName} (0x{target.ToInt64():X})");
                 return;
             }
 
             // Stage 3: Click the real Windows taskbar icon (explorer.exe handles elevated/UIPI apps like UU)
             if (item.Windows.Count == 1)
             {
+                if (IsProcessOrWindowActive(target, selectedWindow.ProcessId))
+                {
+                    return;
+                }
+
                 if (!item.TaskbarRectPx.IsEmpty)
                 {
                     DiagLog.Info($"Activate stage3 (taskbar click fallback): {selectedWindow.ProcessName} rect=({item.TaskbarRectPx.Left},{item.TaskbarRectPx.Top},{item.TaskbarRectPx.Right},{item.TaskbarRectPx.Bottom})");

@@ -80,6 +80,41 @@ internal static class FullscreenDetector
         return EvaluateWindowFullscreen(snapshot, out reason);
     }
 
+    public static bool IsWindowFullscreen(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd) || NativeMethods.IsIconic(hwnd))
+        {
+            return false;
+        }
+
+        string className = NativeMethods.GetWindowClassName(hwnd);
+        long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_STYLE).ToInt64();
+        RectInt windowBounds = GetVisibleWindowBounds(hwnd);
+
+        IntPtr hMonitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        var mi = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        RectInt monitorBounds = RectInt.Empty;
+        RectInt workBounds = RectInt.Empty;
+        if (hMonitor != IntPtr.Zero && NativeMethods.GetMonitorInfo(hMonitor, ref mi))
+        {
+            monitorBounds = new RectInt(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom);
+            workBounds = new RectInt(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom);
+        }
+
+        var snapshot = new FullscreenWindowSnapshot(
+            ProcessName: string.Empty,
+            ClassName: className,
+            WindowStyle: style,
+            WindowBounds: windowBounds,
+            MonitorBounds: monitorBounds,
+            WorkBounds: workBounds,
+            NotificationState: NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_ACCEPTS_NOTIFICATIONS,
+            DisableInFullscreen: true,
+            ProcessBlacklist: Array.Empty<string>());
+
+        return EvaluateWindowFullscreen(snapshot, out _);
+    }
+
     public static bool EvaluateWindowFullscreen(FullscreenWindowSnapshot snapshot, out string reason)
     {
         if (!string.IsNullOrEmpty(snapshot.ProcessName))

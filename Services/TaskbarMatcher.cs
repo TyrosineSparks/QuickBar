@@ -24,6 +24,7 @@ internal static class TaskbarMatcher
         var result = new List<TaskbarItem>();
         var assignedWindows = new HashSet<IntPtr>();
         var usedButtonIndices = new HashSet<int>();
+        var buttonWindows = new Dictionary<int, List<WindowEntry>>();
 
         // Sort buttons so cursor monitor comes first, then left-to-right within each monitor.
         var orderedButtons = buttons
@@ -34,27 +35,70 @@ internal static class TaskbarMatcher
             .ThenBy(x => x.Button.OrderIndex)
             .ToList();
 
-        // First pass: match buttons to live windows on their own monitor (combined or uncombined).
-        foreach (var entry in orderedButtons)
+        void AssignPass(Func<TaskbarButtonInfo, WindowEntry, bool> predicate, bool allowAlreadyMatchedButton)
         {
-            TaskbarButtonInfo btn = entry.Button;
+            for (int i = 0; i < orderedButtons.Count; i++)
+            {
+                bool hasExisting = buttonWindows.TryGetValue(i, out List<WindowEntry>? existing) && existing.Count > 0;
+                if (hasExisting && !allowAlreadyMatchedButton)
+                {
+                    continue;
+                }
 
-            // Avoid creating duplicate entries for the exact same app appearing on secondary monitors
-            // when a window is already matched to its own monitor's taskbar button.
-            var candidates = windows
-                .Where(w => !assignedWindows.Contains(w.Hwnd) && MatchesButton(btn, w))
-                .ToList();
+                TaskbarButtonInfo btn = orderedButtons[i].Button;
 
-            if (candidates.Count == 0)
+                var candidates = windows
+                    .Where(w => !assignedWindows.Contains(w.Hwnd) && predicate(btn, w))
+                    .Where(w => !hasExisting || SharesAppIdentity(existing!, w))
+                    .ToList();
+
+                if (candidates.Count == 0)
+                {
+                    continue;
+                }
+
+                // Prefer windows on the same monitor as this taskbar button.
+                List<WindowEntry> matchedOnSameMonitor = candidates
+                    .Where(w => btn.MonitorHandle == IntPtr.Zero || w.MonitorHandle == btn.MonitorHandle)
+                    .ToList();
+
+                List<WindowEntry> selected = matchedOnSameMonitor.Count > 0 ? matchedOnSameMonitor : candidates;
+
+                if (!hasExisting)
+                {
+                    existing = new List<WindowEntry>();
+                    buttonWindows[i] = existing;
+                }
+
+                foreach (WindowEntry w in selected)
+                {
+                    assignedWindows.Add(w.Hwnd);
+                    existing!.Add(w);
+                }
+
+                usedButtonIndices.Add(orderedButtons[i].OriginalIndex);
+            }
+        }
+
+        // Tier 1: Strong identity match (AppId / ExePath / Explorer alias / exe basename / non-path AUMID token).
+        AssignPass(MatchesStrong, allowAlreadyMatchedButton: true);
+
+        // Tier 2: Metadata match (FileDescription / process name vs button label).
+        // Already-matched buttons may only absorb additional windows sharing app identity.
+        AssignPass(MatchesMetadata, allowAlreadyMatchedButton: true);
+
+        // Tier 3: Strict title fallback only for buttons that have not matched any window yet.
+        AssignPass(MatchesTitleFallback, allowAlreadyMatchedButton: false);
+
+        // Emit matched items preserving exact left-to-right taskbar order.
+        for (int i = 0; i < orderedButtons.Count; i++)
+        {
+            if (!buttonWindows.TryGetValue(i, out List<WindowEntry>? selected) || selected.Count == 0)
             {
                 continue;
             }
 
-            List<WindowEntry> matchedOnSameMonitor = candidates
-                .Where(w => btn.MonitorHandle == IntPtr.Zero || w.MonitorHandle == btn.MonitorHandle)
-                .ToList();
-
-            List<WindowEntry> selected = matchedOnSameMonitor.Count > 0 ? matchedOnSameMonitor : candidates;
+            TaskbarButtonInfo btn = orderedButtons[i].Button;
 
             // Sort matched windows MRU / Z-order first (so SubIndex 0 is the most recent / active window).
             selected.Sort((a, b) =>
@@ -62,13 +106,6 @@ internal static class TaskbarMatcher
                 if (a.IsForeground != b.IsForeground) return a.IsForeground ? -1 : 1;
                 return a.ZOrder.CompareTo(b.ZOrder);
             });
-
-            foreach (WindowEntry w in selected)
-            {
-                assignedWindows.Add(w.Hwnd);
-            }
-
-            usedButtonIndices.Add(entry.OriginalIndex);
 
             result.Add(new TaskbarItem
             {
@@ -158,87 +195,189 @@ internal static class TaskbarMatcher
     }
 
     internal static bool MatchesButton(TaskbarButtonInfo btn, WindowEntry win)
+        => MatchesStrong(btn, win) || MatchesMetadata(btn, win) || MatchesTitleFallback(btn, win);
+
+    internal static bool MatchesStrong(TaskbarButtonInfo btn, WindowEntry win)
     {
         string btnId = NormalizeIdentifier(btn.NormalizedAppId);
         string winId = NormalizeIdentifier(win.AppId);
         string winExe = NormalizeIdentifier(win.ExePath);
         string winProc = NormalizeProc(win.ProcessName);
 
-        // 1. Exact AppId / ExePath match.
-        if (!string.IsNullOrEmpty(btnId))
+        if (string.IsNullOrEmpty(btnId))
         {
-            if (!string.IsNullOrEmpty(winId) && string.Equals(btnId, winId, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if (!string.IsNullOrEmpty(winExe) && string.Equals(btnId, winExe, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            // Special alias: Windows 11 File Explorer uses Microsoft.Windows.Explorer vs explorer.exe
-            if (IsExplorerAlias(btnId) && IsExplorerAlias(winProc, winId, winExe))
-            {
-                return true;
-            }
-
-            // Fuzzy executable basename match (e.g. Appid points to "...\code.exe" or "Microsoft.Office.WINWORD.EXE.15")
-            if (!string.IsNullOrEmpty(winProc))
-            {
-                string btnFileName = NormalizeProc(SafeGetFileName(btnId));
-                if (!string.IsNullOrEmpty(btnFileName) && string.Equals(btnFileName, winProc, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-
-                // Token match for Click-to-Run / AUMID strings like "Microsoft.Office.WINWORD.EXE.15"
-                if (winProc.Length >= 4 && ContainsIdentifierToken(btnId, winProc))
-                {
-                    return true;
-                }
-            }
+            return false;
         }
 
-        // 2. Fallback: bidirectional UIA button name matching (with Win11 count suffix stripped).
-        if (!string.IsNullOrWhiteSpace(btn.Name))
+        // Exact AppId / ExePath match.
+        if (!string.IsNullOrEmpty(winId) && string.Equals(btnId, winId, StringComparison.OrdinalIgnoreCase))
         {
-            string cleanedBtnName = StripRunningCountSuffix(btn.Name);
-            if (!string.IsNullOrWhiteSpace(cleanedBtnName))
+            return true;
+        }
+
+        if (!string.IsNullOrEmpty(winExe) && string.Equals(btnId, winExe, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Special alias: Windows 11 File Explorer uses Microsoft.Windows.Explorer vs explorer.exe
+        if (IsExplorerAlias(btnId) && IsExplorerAlias(winProc, winId, winExe))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrEmpty(winProc))
+        {
+            // Executable basename match (e.g. Appid points to "...\code.exe")
+            string btnFileName = NormalizeProc(SafeGetFileName(btnId));
+            if (!string.IsNullOrEmpty(btnFileName) && string.Equals(btnFileName, winProc, StringComparison.OrdinalIgnoreCase))
             {
-                if (!string.IsNullOrWhiteSpace(win.Title))
-                {
-                    if (cleanedBtnName.Contains(win.Title, StringComparison.OrdinalIgnoreCase) ||
-                        (cleanedBtnName.Length >= 2 && win.Title.Contains(cleanedBtnName, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        return true;
-                    }
-                }
+                return true;
+            }
 
-                if (!string.IsNullOrWhiteSpace(win.FileDescription))
-                {
-                    string desc = win.FileDescription.Trim();
-                    if (desc.Length >= 2 &&
-                        (string.Equals(desc, cleanedBtnName, StringComparison.OrdinalIgnoreCase) ||
-                         desc.Contains(cleanedBtnName, StringComparison.OrdinalIgnoreCase) ||
-                         (cleanedBtnName.Length >= 2 && cleanedBtnName.Contains(desc, StringComparison.OrdinalIgnoreCase))))
-                    {
-                        return true;
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(winProc) &&
-                    winProc.Length >= 3 &&
-                    (string.Equals(cleanedBtnName, winProc, StringComparison.OrdinalIgnoreCase) ||
-                     cleanedBtnName.StartsWith(winProc + " ", StringComparison.OrdinalIgnoreCase) ||
-                     cleanedBtnName.StartsWith(winProc + " -", StringComparison.OrdinalIgnoreCase)))
-                {
-                    return true;
-                }
+            // Token match ONLY for non-path AUMID strings like "Microsoft.Office.WINWORD.EXE.15".
+            // Avoid matching arbitrary parent folder names in filesystem paths.
+            if (!btnId.Contains('\\') && winProc.Length >= 4 && ContainsIdentifierToken(btnId, winProc))
+            {
+                return true;
             }
         }
 
         return false;
+    }
+
+    internal static bool MatchesMetadata(TaskbarButtonInfo btn, WindowEntry win)
+    {
+        if (string.IsNullOrWhiteSpace(btn.Name))
+        {
+            return false;
+        }
+
+        string cleanedBtnName = StripRunningCountSuffix(btn.Name);
+        if (string.IsNullOrWhiteSpace(cleanedBtnName))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(win.FileDescription))
+        {
+            string desc = win.FileDescription.Trim();
+            if (desc.Length >= 2 && string.Equals(desc, cleanedBtnName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (desc.Length >= 3 && cleanedBtnName.Length >= 3 &&
+                (desc.Contains(cleanedBtnName, StringComparison.OrdinalIgnoreCase) ||
+                 cleanedBtnName.Contains(desc, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        string winProc = NormalizeProc(win.ProcessName);
+        if (!string.IsNullOrWhiteSpace(winProc) &&
+            winProc.Length >= 3 &&
+            (string.Equals(cleanedBtnName, winProc, StringComparison.OrdinalIgnoreCase) ||
+             cleanedBtnName.StartsWith(winProc + " ", StringComparison.OrdinalIgnoreCase) ||
+             cleanedBtnName.StartsWith(winProc + " -", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    internal static bool MatchesTitleFallback(TaskbarButtonInfo btn, WindowEntry win)
+    {
+        if (string.IsNullOrWhiteSpace(btn.Name) || string.IsNullOrWhiteSpace(win.Title))
+        {
+            return false;
+        }
+
+        string cleanedBtnName = StripRunningCountSuffix(btn.Name);
+        if (string.IsNullOrWhiteSpace(cleanedBtnName))
+        {
+            return false;
+        }
+
+        string title = win.Title.Trim();
+
+        // Exact title match.
+        if (string.Equals(title, cleanedBtnName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Strict delimiter-bounded segment match (never loose short-substring containment like "QQ").
+        if (cleanedBtnName.Length >= 4 &&
+            (title.EndsWith(" - " + cleanedBtnName, StringComparison.OrdinalIgnoreCase) ||
+             title.EndsWith(" — " + cleanedBtnName, StringComparison.OrdinalIgnoreCase) ||
+             title.EndsWith(" | " + cleanedBtnName, StringComparison.OrdinalIgnoreCase) ||
+             title.StartsWith(cleanedBtnName + " - ", StringComparison.OrdinalIgnoreCase) ||
+             title.StartsWith(cleanedBtnName + " — ", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // Reverse containment for uncombined taskbar buttons whose UIA name includes the window title.
+        if (title.Length >= 4 && cleanedBtnName.Contains(title, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool SharesAppIdentity(IReadOnlyList<WindowEntry> existingWindows, WindowEntry candidate)
+    {
+        string candProc = NormalizeProc(candidate.ProcessName);
+        string candAppId = NormalizeIdentifier(candidate.AppId);
+        string candDir = SafeGetDirectory(candidate.ExePath);
+
+        foreach (WindowEntry existing in existingWindows)
+        {
+            string exProc = NormalizeProc(existing.ProcessName);
+            if (!string.IsNullOrEmpty(candProc) && !string.IsNullOrEmpty(exProc) &&
+                string.Equals(candProc, exProc, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            string exAppId = NormalizeIdentifier(existing.AppId);
+            if (!string.IsNullOrEmpty(candAppId) && !string.IsNullOrEmpty(exAppId) &&
+                string.Equals(candAppId, exAppId, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            string exDir = SafeGetDirectory(existing.ExePath);
+            if (!string.IsNullOrEmpty(candDir) && !string.IsNullOrEmpty(exDir) &&
+                string.Equals(candDir, exDir, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string SafeGetDirectory(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            return string.IsNullOrWhiteSpace(dir) ? string.Empty : dir.TrimEnd('\\', '/');
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     private static bool ContainsIdentifierToken(string id, string token)

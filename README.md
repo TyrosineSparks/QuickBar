@@ -3,7 +3,7 @@
 面向 Windows 11 的轻量级鼠标手势任务栏窗口快速切换工具。无需反复按下 `Win + 数字` 或将鼠标移到任务栏，在屏幕任意位置按住触发键并拖动即可按真实任务栏顺序切换窗口，松开即激活目标窗口。
 
 - **作者**：TyrosineSparks
-- **当前版本**：v1.0.0
+- **当前版本**：v1.0.1（[更新日志](CHANGELOG.md)）
 - **运行平台**：Windows 11 (x64)
 
 ## 核心功能
@@ -64,7 +64,7 @@
 
 ## 下载与使用
 
-1. 前往 [Releases](https://github.com/TyrosineSparks/QuickBar/releases) 下载最新版 `QuickBar-v1.0.0-win-x64.zip`。
+1. 前往 [Releases](https://github.com/TyrosineSparks/QuickBar/releases) 下载最新版 `QuickBar-v1.0.1-win-x64.zip`。
 2. 确保系统已安装 [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0)。
 3. 将压缩包解压到任意本地目录，双击运行 `QuickBar.exe`。
 4. 启动后常驻系统托盘，双击托盘图标或右键选择「设置...」即可按习惯调整参数。
@@ -79,6 +79,7 @@
 QuickBar/
 ├── App.xaml / App.xaml.cs          # 单实例入口与生命周期管理
 ├── app.manifest                    # asInvoker 权限与 Windows 兼容性清单
+├── CHANGELOG.md                    # 版本更新日志
 ├── global.json                     # 固定 .NET 8 SDK 版本策略
 ├── QuickBar.csproj / QuickBar.sln  # 主项目与解决方案
 ├── Models/
@@ -105,7 +106,7 @@ QuickBar/
 │   ├── ThumbnailCaptionOverlayWindow.* # 点击穿透的底部阴影标题与遮罩叠层
 │   └── ThumbnailPopupWindow.*      # 全尺寸 DWM 实时缩略图悬浮窗
 └── QuickBar.Tests/
-    ├── Program.cs                  # 29 项自动化单元测试（含 STA WPF 测试）
+    ├── Program.cs                  # 31 项自动化单元测试（含 STA WPF 测试）
     └── QuickBar.Tests.csproj
 ```
 
@@ -115,7 +116,7 @@ QuickBar/
 # 构建 Release（零外部 NuGet 依赖）
 dotnet build QuickBar.sln -c Release
 
-# 运行自动化测试（29 项）
+# 运行自动化测试（31 项）
 dotnet run --project QuickBar.Tests\QuickBar.Tests.csproj -c Release
 
 # 运行程序
