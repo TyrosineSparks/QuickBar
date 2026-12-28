@@ -3,7 +3,7 @@
 面向 Windows 11 的轻量级鼠标手势任务栏窗口快速切换工具。无需反复按下 `Win + 数字` 或将鼠标移到任务栏，在屏幕任意位置按住触发键并拖动即可按真实任务栏顺序切换窗口，松开即激活目标窗口。
 
 - **作者**：TyrosineSparks
-- **当前版本**：v1.0.1（[更新日志](CHANGELOG.md)）
+- **当前版本**：v1.0.2（[更新日志](CHANGELOG.md)）
 - **运行平台**：Windows 11 (x64)
 
 ## 核心功能
@@ -64,15 +64,15 @@
 
 ## 下载与使用
 
-1. 前往 [Releases](https://github.com/TyrosineSparks/QuickBar/releases) 下载最新版 `QuickBar-v1.0.1-win-x64.zip`。
+1. 前往 [Releases](https://github.com/TyrosineSparks/QuickBar/releases) 下载最新版 `QuickBar-v1.0.2-win-x64.zip`。
 2. 确保系统已安装 [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0)。
 3. 将压缩包解压到任意本地目录，双击运行 `QuickBar.exe`。
 4. 启动后常驻系统托盘，双击托盘图标或右键选择「设置...」即可按习惯调整参数。
 
 ## 技术栈与项目结构
 
-- **语言与框架**：C# / .NET 8（`net8.0-windows`）、WPF、WinForms（`NotifyIcon` 系统托盘）
-- **系统集成**：Win32 API（`WH_MOUSE_LL`、`SendInput`、`SwitchToThisWindow`、`AttachThreadInput`、`SetWindowPos`、`SHQueryUserNotificationState`）、DWM（`DwmRegisterThumbnail`、`DwmUpdateThumbnailProperties`）、UI Automation（`System.Windows.Automation`）、虚拟桌面 COM（`IVirtualDesktopManager`）
+- **语言与框架**：C# / .NET 8（`net8.0-windows`）、WPF（无 WinForms 依赖）
+- **系统集成**：Win32 API（`WH_MOUSE_LL`、`SendInput`、`Shell_NotifyIconW`、`TrackPopupMenuEx`、`SHGetFileInfoW`、`SwitchToThisWindow`、`AttachThreadInput`、`SetWindowPos`、`SHQueryUserNotificationState`）、DWM（`DwmRegisterThumbnail`、`DwmUpdateThumbnailProperties`）、UI Automation（`System.Windows.Automation`）、虚拟桌面 COM（`IVirtualDesktopManager`）
 - **依赖情况**：零第三方 NuGet 依赖，支持完全离线构建与测试
 
 ```text
@@ -92,13 +92,14 @@ QuickBar/
 ├── Services/
 │   ├── DiagLog.cs                  # 诊断日志（轮转写入）
 │   ├── FullscreenDetector.cs       # 全屏与无边框全屏检测
+│   ├── MemoryTrimmer.cs            # 空闲 GC 压缩与工作集整理
 │   ├── MouseHookService.cs         # 全局鼠标钩子、死区与自动翻页透传
 │   ├── NavigationController.cs     # 会话调度与预热控制
 │   ├── NavigationEngine.cs         # 一维串联 / 二维导航状态机
 │   ├── SettingsService.cs          # JSON 配置持久化与自启动注册表
 │   ├── TaskbarMatcher.cs           # 任务栏按钮与运行窗口双向匹配
 │   ├── TaskbarReaderService.cs     # UIA 任务栏枚举与窗口过滤
-│   ├── TrayIconService.cs          # 托盘图标、菜单与日志入口
+│   ├── TrayIconService.cs          # 纯 Win32 托盘图标、原生菜单与日志入口
 │   └── WindowActivatorService.cs   # 异步三阶段窗口激活兜底
 ├── UI/
 │   ├── HighlightOverlayWindow.*    # 点击穿透的任务栏图标高亮框
@@ -106,7 +107,7 @@ QuickBar/
 │   ├── ThumbnailCaptionOverlayWindow.* # 点击穿透的底部阴影标题与遮罩叠层
 │   └── ThumbnailPopupWindow.*      # 全尺寸 DWM 实时缩略图悬浮窗
 └── QuickBar.Tests/
-    ├── Program.cs                  # 31 项自动化单元测试（含 STA WPF 测试）
+    ├── Program.cs                  # 33 项自动化单元测试（含 STA WPF 测试）
     └── QuickBar.Tests.csproj
 ```
 
@@ -116,7 +117,7 @@ QuickBar/
 # 构建 Release（零外部 NuGet 依赖）
 dotnet build QuickBar.sln -c Release
 
-# 运行自动化测试（31 项）
+# 运行自动化测试（33 项）
 dotnet run --project QuickBar.Tests\QuickBar.Tests.csproj -c Release
 
 # 运行程序

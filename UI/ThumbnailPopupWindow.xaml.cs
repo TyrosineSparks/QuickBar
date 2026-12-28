@@ -269,6 +269,11 @@ public partial class ThumbnailPopupWindow : Window
         _pendingThumbSlots.Clear();
         ClearThumbnails();
         _captionOverlay.HideOverlay();
+        HeaderStack.Children.Clear();
+        CardsHost.Children.Clear();
+        FallbackDockPanel.Children.Clear();
+        Width = 1;
+        Height = 1;
         if (IsVisible)
         {
             Hide();

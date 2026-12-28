@@ -42,7 +42,8 @@ public partial class App : WpfApplication
             _settingsService,
             _taskbarReader,
             _controller,
-            () => Shutdown());
+            () => Shutdown(),
+            () => _controller.NotifyIdleTrimRequested(2000));
         _trayIcon.ShowStartupHint(hookOk);
     }
 

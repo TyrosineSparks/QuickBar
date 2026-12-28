@@ -37,6 +37,8 @@ public partial class ThumbnailCaptionOverlayWindow : Window
     private static readonly WpfBrush MinimizedBadgeBg = CreateFrozenBrush(208, 82, 66, 34);
     private static readonly WpfBrush MinimizedBadgeFg = CreateFrozenBrush(255, 250, 204, 107);
     private static readonly WpfBrush ScrimBrush = CreateFrozenScrimBrush();
+    private static readonly DropShadowEffect TitleShadowEffect = CreateFrozenShadow(blurRadius: 6, shadowDepth: 1.5, direction: 315, opacity: 0.98);
+    private static readonly DropShadowEffect BadgeShadowEffect = CreateFrozenShadow(blurRadius: 4, shadowDepth: 1, direction: 315, opacity: 0.65);
 
     private IntPtr _hwnd;
 
@@ -160,14 +162,7 @@ public partial class ThumbnailCaptionOverlayWindow : Window
                 FontSize = 12,
                 FontWeight = spec.IsSelected ? FontWeights.SemiBold : FontWeights.Medium,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Effect = new DropShadowEffect
-                {
-                    Color = Colors.Black,
-                    BlurRadius = 6,
-                    ShadowDepth = 1.5,
-                    Direction = 315,
-                    Opacity = 0.98
-                }
+                Effect = TitleShadowEffect
             };
 
             bottomBar.Child = titleBlock;
@@ -198,6 +193,10 @@ public partial class ThumbnailCaptionOverlayWindow : Window
     public void HideOverlay()
     {
         OverlayCanvas.Children.Clear();
+        OverlayCanvas.Width = 1;
+        OverlayCanvas.Height = 1;
+        Width = 1;
+        Height = 1;
         if (IsVisible)
         {
             Hide();
@@ -212,13 +211,7 @@ public partial class ThumbnailCaptionOverlayWindow : Window
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(5, 1.5, 5, 1.5),
             Margin = new Thickness(4, 0, 0, 0),
-            Effect = new DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = 4,
-                ShadowDepth = 1,
-                Opacity = 0.65
-            },
+            Effect = BadgeShadowEffect,
             Child = new TextBlock
             {
                 Text = text,
@@ -248,5 +241,19 @@ public partial class ThumbnailCaptionOverlayWindow : Window
         brush.GradientStops.Add(new GradientStop(WpfColor.FromArgb(235, 7, 10, 16), 1.0));
         brush.Freeze();
         return brush;
+    }
+
+    private static DropShadowEffect CreateFrozenShadow(double blurRadius, double shadowDepth, double direction, double opacity)
+    {
+        var effect = new DropShadowEffect
+        {
+            Color = Colors.Black,
+            BlurRadius = blurRadius,
+            ShadowDepth = shadowDepth,
+            Direction = direction,
+            Opacity = opacity
+        };
+        effect.Freeze();
+        return effect;
     }
 }

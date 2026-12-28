@@ -6,6 +6,10 @@ namespace QuickBar.Services;
 
 internal sealed class NavigationController : IDisposable
 {
+    private const int PrewarmDelayMs = 75;
+    private const int StartupTrimDelayMs = 5000;
+    private const int PostSessionTrimDelayMs = 8000;
+
     private readonly Dispatcher _dispatcher;
     private readonly SettingsService _settingsService;
     private readonly TaskbarReaderService _taskbarReader;
@@ -14,10 +18,12 @@ internal sealed class NavigationController : IDisposable
     private readonly HighlightOverlayWindow _highlightWindow;
     private readonly ThumbnailPopupWindow _popupWindow;
     private readonly MouseHookService _hookService;
+    private readonly MemoryTrimmer _memoryTrimmer;
 
     private bool _isPaused;
     private bool _isActive;
     private int _sessionGeneration;
+    private CancellationTokenSource? _prewarmCts;
     private Task<TaskbarSnapshot>? _prewarmTask;
     private TaskbarSnapshot? _currentSnapshot;
 
@@ -29,7 +35,9 @@ internal sealed class NavigationController : IDisposable
             _isPaused = value;
             if (_isPaused)
             {
+                ReleaseSessionState();
                 HideOverlays();
+                _memoryTrimmer.ScheduleTrim(PostSessionTrimDelayMs);
             }
         }
     }
@@ -46,6 +54,7 @@ internal sealed class NavigationController : IDisposable
         _engine = new NavigationEngine();
         _highlightWindow = new HighlightOverlayWindow();
         _popupWindow = new ThumbnailPopupWindow();
+        _memoryTrimmer = new MemoryTrimmer(dispatcher, () => !_isActive);
 
         _hookService = new MouseHookService(
             dispatcher,
@@ -61,10 +70,26 @@ internal sealed class NavigationController : IDisposable
         _hookService.Cancelled += OnCancelled;
     }
 
-    public bool Start() => _hookService.Install();
+    public bool Start()
+    {
+        bool installed = _hookService.Install();
+        _memoryTrimmer.ScheduleTrim(StartupTrimDelayMs);
+        return installed;
+    }
+
+    public void NotifyIdleTrimRequested(int delayMs = 2000)
+    {
+        if (!_isActive)
+        {
+            _memoryTrimmer.ScheduleTrim(delayMs);
+        }
+    }
 
     public void Dispose()
     {
+        CancelPrewarm();
+        ReleaseSessionState();
+        _memoryTrimmer.Dispose();
         _hookService.Dispose();
         _highlightWindow.Close();
         _popupWindow.Close();
@@ -82,58 +107,75 @@ internal sealed class NavigationController : IDisposable
 
     private void OnTriggerPressed()
     {
+        _memoryTrimmer.CancelPendingTrim();
+        CancelPrewarm();
+
         int gen = ++_sessionGeneration;
         AppSettings snapshotSettings = _settingsService.Current.Clone();
+        var cts = new CancellationTokenSource();
+        _prewarmCts = cts;
+        CancellationToken token = cts.Token;
 
-        _prewarmTask = Task.Run(() =>
+        // Delay snapshot enumeration slightly so normal short middle-clicks and quick vertical
+        // auto-scroll gestures incur zero EnumWindows / UIA COM allocations.
+        _prewarmTask = Task.Run(async () =>
         {
             try
             {
+                await Task.Delay(PrewarmDelayMs, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || gen != _sessionGeneration)
+                {
+                    return new TaskbarSnapshot();
+                }
+
                 return _taskbarReader.CaptureSnapshot(snapshotSettings);
+            }
+            catch (OperationCanceledException)
+            {
+                return new TaskbarSnapshot();
             }
             catch
             {
                 return new TaskbarSnapshot();
             }
-        });
-
-        _ = _prewarmTask.ContinueWith(_ =>
-        {
-            if (gen != _sessionGeneration)
-            {
-                return;
-            }
-        }, TaskScheduler.Default);
+        }, token);
     }
 
     private void OnPendingAborted()
     {
         _sessionGeneration++;
-        _prewarmTask = null;
+        CancelPrewarm();
         _isActive = false;
     }
 
     private async void OnActivated(int initialDx, int initialDy)
     {
+        _memoryTrimmer.CancelPendingTrim();
+
         int gen = _sessionGeneration;
+        AppSettings settings = _settingsService.Current.Clone();
+
+        // If user crossed the deadzone before the delayed pre-warm started, cancel the delay
+        // and immediately capture a snapshot on a background thread.
         Task<TaskbarSnapshot>? prewarm = _prewarmTask;
-        AppSettings settings = _settingsService.Current;
+        bool needImmediateCapture = prewarm is null || prewarm.IsCanceled || (_prewarmCts is { IsCancellationRequested: false } && !prewarm.IsCompleted);
 
         TaskbarSnapshot snapshot;
-        if (prewarm is not null)
+        if (needImmediateCapture)
+        {
+            CancelPrewarm();
+            snapshot = await Task.Run(() => _taskbarReader.CaptureSnapshot(settings));
+        }
+        else
         {
             try
             {
-                snapshot = await prewarm;
+                snapshot = await prewarm!;
             }
             catch
             {
                 snapshot = new TaskbarSnapshot();
             }
-        }
-        else
-        {
-            snapshot = await Task.Run(() => _taskbarReader.CaptureSnapshot(settings));
         }
 
         // Ignore if user already released or cancelled while snapshot was finishing.
@@ -142,10 +184,12 @@ internal sealed class NavigationController : IDisposable
             return;
         }
 
+        CancelPrewarm();
         _currentSnapshot = snapshot;
         if (snapshot.Items.Count == 0)
         {
             _isActive = false;
+            _currentSnapshot = null;
             return;
         }
 
@@ -184,10 +228,11 @@ internal sealed class NavigationController : IDisposable
     private void OnCommitted()
     {
         _sessionGeneration++;
-        _prewarmTask = null;
+        CancelPrewarm();
 
         if (!_isActive)
         {
+            ReleaseSessionState();
             HideOverlays();
             return;
         }
@@ -197,6 +242,7 @@ internal sealed class NavigationController : IDisposable
         WindowEntry? win = _engine.CurrentWindow;
         IntPtr initialFg = _currentSnapshot?.ForegroundRootHwnd ?? IntPtr.Zero;
 
+        ReleaseSessionState();
         HideOverlays();
 
         if (item is not null)
@@ -205,14 +251,44 @@ internal sealed class NavigationController : IDisposable
                 DispatcherPriority.Normal,
                 () => _activator.Activate(item, win, initialFg));
         }
+
+        _memoryTrimmer.ScheduleTrim(PostSessionTrimDelayMs);
     }
 
     private void OnCancelled()
     {
         _sessionGeneration++;
-        _prewarmTask = null;
+        CancelPrewarm();
         _isActive = false;
+        ReleaseSessionState();
         HideOverlays();
+        _memoryTrimmer.ScheduleTrim(PostSessionTrimDelayMs);
+    }
+
+    private void CancelPrewarm()
+    {
+        if (_prewarmCts is not null)
+        {
+            try
+            {
+                _prewarmCts.Cancel();
+            }
+            catch
+            {
+                // Ignore if already disposed.
+            }
+
+            _prewarmCts.Dispose();
+            _prewarmCts = null;
+        }
+
+        _prewarmTask = null;
+    }
+
+    private void ReleaseSessionState()
+    {
+        _currentSnapshot = null;
+        _engine.Clear();
     }
 
     private void RenderCurrentSelection()
@@ -225,6 +301,31 @@ internal sealed class NavigationController : IDisposable
         }
 
         bool useFallbackDock = !_currentSnapshot.HasAnyValidTaskbarRects || item.TaskbarRectPx.IsEmpty;
+
+        // Lazily resolve icons only for what is actually rendered.
+        if (item.Icon is null && item.Windows.Count > 0)
+        {
+            item.Icon = _taskbarReader.ResolveWindowIcon(item.Windows[0]);
+        }
+
+        foreach (WindowEntry win in item.Windows)
+        {
+            if (win.IsMinimized && win.Icon is null)
+            {
+                win.Icon = _taskbarReader.ResolveWindowIcon(win);
+            }
+        }
+
+        if (useFallbackDock)
+        {
+            foreach (TaskbarItem dockItem in _engine.Items)
+            {
+                if (dockItem.Icon is null && dockItem.Windows.Count > 0)
+                {
+                    dockItem.Icon = _taskbarReader.ResolveWindowIcon(dockItem.Windows[0]);
+                }
+            }
+        }
 
         if (!useFallbackDock)
         {

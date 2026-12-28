@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -37,9 +36,12 @@ internal sealed class TaskbarReaderService
         "EdgeUiInputWndClass"
     };
 
+    private const int MaxIconCacheEntries = 64;
+    private const int MaxFileDescCacheEntries = 128;
+
     private readonly VirtualDesktopInterop _virtualDesktop = new();
     private readonly uint _ownPid = (uint)Environment.ProcessId;
-    private readonly ConcurrentDictionary<string, ImageSource?> _exeIconCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ImageSource?> _iconCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _fileDescCache = new(StringComparer.OrdinalIgnoreCase);
 
     public TaskbarSnapshot CaptureSnapshot(AppSettings settings)
@@ -172,8 +174,6 @@ internal sealed class TaskbarReaderService
                 return true;
             }
 
-            ImageSource? icon = GetWindowIcon(hwnd, exePath);
-
             result.Add(new WindowEntry
             {
                 Hwnd = hwnd,
@@ -186,7 +186,7 @@ internal sealed class TaskbarReaderService
                 MonitorHandle = monitor,
                 IsMinimized = isMinimized,
                 IsForeground = hwnd == fgRoot,
-                Icon = icon,
+                Icon = null,
                 ZOrder = zOrder
             });
 
@@ -420,76 +420,119 @@ internal sealed class TaskbarReaderService
         }
     }
 
-    private ImageSource? GetWindowIcon(IntPtr hwnd, string exePath)
+    public ImageSource? ResolveWindowIcon(WindowEntry entry)
+    {
+        if (entry.Icon is not null)
+        {
+            return entry.Icon;
+        }
+
+        string cacheKey = !string.IsNullOrWhiteSpace(entry.AppId)
+            ? entry.AppId
+            : (!string.IsNullOrWhiteSpace(entry.ExePath) ? entry.ExePath : $"hwnd:{entry.Hwnd.ToInt64()}");
+
+        if (_iconCache.TryGetValue(cacheKey, out ImageSource? cached))
+        {
+            entry.Icon = cached;
+            return cached;
+        }
+
+        ImageSource? resolved = ExtractWindowIcon(entry.Hwnd, entry.ExePath);
+        if (_iconCache.Count >= MaxIconCacheEntries)
+        {
+            _iconCache.Clear();
+        }
+
+        if (resolved is not null)
+        {
+            _iconCache[cacheKey] = resolved;
+        }
+
+        entry.Icon = resolved;
+        return resolved;
+    }
+
+    private static ImageSource? ExtractWindowIcon(IntPtr hwnd, string exePath)
     {
         IntPtr hIcon = IntPtr.Zero;
 
         try
         {
-            if (NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_BIG, IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG, 60, out hIcon) == IntPtr.Zero || hIcon == IntPtr.Zero)
+            if (hwnd != IntPtr.Zero && NativeMethods.IsWindow(hwnd))
             {
-                NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_SMALL2, IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG, 60, out hIcon);
-            }
-
-            if (hIcon == IntPtr.Zero)
-            {
-                NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_SMALL, IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG, 60, out hIcon);
-            }
-
-            if (hIcon == IntPtr.Zero)
-            {
-                hIcon = NativeMethods.GetClassLongPtr(hwnd, NativeMethods.GCL_HICON);
-            }
-
-            if (hIcon == IntPtr.Zero)
-            {
-                hIcon = NativeMethods.GetClassLongPtr(hwnd, NativeMethods.GCL_HICONSM);
-            }
-
-            if (hIcon != IntPtr.Zero)
-            {
-                BitmapSource src = Imaging.CreateBitmapSourceFromHIcon(
-                    hIcon,
-                    Int32Rect.Empty,
-                    BitmapSizeOptions.FromWidthAndHeight(32, 32));
-                src.Freeze();
-                return src;
-            }
-        }
-        catch
-        {
-            // Fall through to executable icon cache.
-        }
-
-        if (!string.IsNullOrEmpty(exePath))
-        {
-            return _exeIconCache.GetOrAdd(exePath, path =>
-            {
-                try
+                if (NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_BIG, IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG, 40, out hIcon) == IntPtr.Zero || hIcon == IntPtr.Zero)
                 {
-                    if (!File.Exists(path))
-                    {
-                        return null;
-                    }
+                    NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_SMALL2, IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG, 40, out hIcon);
+                }
 
-                    using Icon? icon = Icon.ExtractAssociatedIcon(path);
-                    if (icon is null)
-                    {
-                        return null;
-                    }
+                if (hIcon == IntPtr.Zero)
+                {
+                    NativeMethods.SendMessageTimeout(hwnd, NativeMethods.WM_GETICON, NativeMethods.ICON_SMALL, IntPtr.Zero, NativeMethods.SMTO_ABORTIFHUNG, 40, out hIcon);
+                }
 
+                if (hIcon == IntPtr.Zero)
+                {
+                    hIcon = NativeMethods.GetClassLongPtr(hwnd, NativeMethods.GCL_HICON);
+                }
+
+                if (hIcon == IntPtr.Zero)
+                {
+                    hIcon = NativeMethods.GetClassLongPtr(hwnd, NativeMethods.GCL_HICONSM);
+                }
+
+                if (hIcon != IntPtr.Zero)
+                {
                     BitmapSource src = Imaging.CreateBitmapSourceFromHIcon(
-                        icon.Handle,
+                        hIcon,
                         Int32Rect.Empty,
                         BitmapSizeOptions.FromWidthAndHeight(32, 32));
                     src.Freeze();
                     return src;
                 }
-                catch
+            }
+        }
+        catch
+        {
+            // Fall through to shell file icon extraction.
+        }
+
+        if (!string.IsNullOrEmpty(exePath))
+        {
+            try
+            {
+                if (!File.Exists(exePath))
                 {
                     return null;
                 }
-            });
+
+                IntPtr res = NativeMethods.SHGetFileInfoW(
+                    exePath,
+                    0,
+                    out NativeMethods.SHFILEINFOW shfi,
+                    (uint)Marshal.SizeOf<NativeMethods.SHFILEINFOW>(),
+                    NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_LARGEICON);
+
+                if (res != IntPtr.Zero && shfi.hIcon != IntPtr.Zero)
+                {
+                    try
+                    {
+                        BitmapSource src = Imaging.CreateBitmapSourceFromHIcon(
+                            shfi.hIcon,
+                            Int32Rect.Empty,
+                            BitmapSizeOptions.FromWidthAndHeight(32, 32));
+                        src.Freeze();
+                        return src;
+                    }
+                    finally
+                    {
+                        NativeMethods.DestroyIcon(shfi.hIcon);
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         return null;
@@ -502,23 +545,32 @@ internal sealed class TaskbarReaderService
             return string.Empty;
         }
 
-        return _fileDescCache.GetOrAdd(exePath, path =>
+        if (_fileDescCache.TryGetValue(exePath, out string? cached))
         {
-            try
-            {
-                if (!File.Exists(path))
-                {
-                    return string.Empty;
-                }
+            return cached;
+        }
 
-                FileVersionInfo info = FileVersionInfo.GetVersionInfo(path);
-                return info.FileDescription?.Trim() ?? string.Empty;
-            }
-            catch
+        string desc = string.Empty;
+        try
+        {
+            if (File.Exists(exePath))
             {
-                return string.Empty;
+                FileVersionInfo info = FileVersionInfo.GetVersionInfo(exePath);
+                desc = info.FileDescription?.Trim() ?? string.Empty;
             }
-        });
+        }
+        catch
+        {
+            desc = string.Empty;
+        }
+
+        if (_fileDescCache.Count >= MaxFileDescCacheEntries)
+        {
+            _fileDescCache.Clear();
+        }
+
+        _fileDescCache[exePath] = desc;
+        return desc;
     }
 
     private static string SafeGetProcessName(uint pid)

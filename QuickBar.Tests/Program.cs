@@ -23,6 +23,7 @@ internal static class Program
 
         Run("DWM_THUMBNAIL_PROPERTIES struct size is 45 bytes", TestDwmThumbnailPropertiesSize);
         Run("INPUT struct size matches native layout", TestInputStructSize);
+        Run("Native tray and shell struct layouts and HICON creation", TestNativeTrayAndShellStructLayouts);
         Run("MouseHookService vertical auto-scroll passthrough decision", TestVerticalScrollPassthroughDecision);
 
         Run("NavigationEngine initializes to foreground window", TestNavInitializeForeground);
@@ -33,6 +34,7 @@ internal static class Program
         Run("NavigationEngine 2D wrap-around and mouse wheel switching", TestNav2DWrapAndWheel);
         Run("NavigationEngine 1D chain walks sub-windows forward and backward", TestNav1DChain);
         Run("NavigationEngine 1D chain wrap-around", TestNav1DWrapAround);
+        Run("NavigationEngine Clear releases references and resets state", TestNavigationEngineClearReleasesState);
 
         Run("FullscreenDetector blocks blacklisted process case-insensitively", TestFullscreenBlacklist);
         Run("FullscreenDetector ignores desktop and shell classes", TestFullscreenShellExcluded);
@@ -834,6 +836,16 @@ internal static class Program
                     Pump();
                     CheckState("2D-single-to-multi-sub0", NavigationMode.TwoDimensional, expectTwoCards: true);
 
+                    // 5) HidePopup clears visual tree & shrinks to 1x1, then re-opening 2 cards must still expand immediately.
+                    popup.HidePopup();
+                    Pump();
+                    AssertEqual(0, ((StackPanel)popup.FindName("CardsHost")).Children.Count, "HidePopup clears CardsHost");
+                    AssertTrue(popup.Width <= 4.0, $"HidePopup shrinks width near 1 DIP (got {popup.Width:F2})");
+                    AssertTrue(popup.Height <= 4.0, $"HidePopup shrinks height near 1 DIP (got {popup.Height:F2})");
+                    popup.ShowForSelection(items, 1, 0, NavigationMode.OneDimensionalChain, IntPtr.Zero, showFallbackDock: false);
+                    Pump();
+                    CheckState("1D-reopen-after-hide", NavigationMode.OneDimensionalChain, expectTwoCards: true);
+
                     diagnostics = sb.ToString();
                 }
                 finally
@@ -855,6 +867,48 @@ internal static class Program
         {
             throw new InvalidOperationException($"{threadError.Message}\n{diagnostics}", threadError);
         }
+    }
+
+    private static void TestNativeTrayAndShellStructLayouts()
+    {
+        if (IntPtr.Size == 8)
+        {
+            AssertEqual(976, Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(), "NOTIFYICONDATAW x64 size");
+            AssertEqual(696, Marshal.SizeOf<NativeMethods.SHFILEINFOW>(), "SHFILEINFOW x64 size");
+        }
+
+        IntPtr active = TrayIconService.CreateTrayIconHandle(paused: false);
+        IntPtr paused = TrayIconService.CreateTrayIconHandle(paused: true);
+        try
+        {
+            AssertTrue(active != IntPtr.Zero, "Active tray HICON should be created");
+            AssertTrue(paused != IntPtr.Zero, "Paused tray HICON should be created");
+        }
+        finally
+        {
+            if (active != IntPtr.Zero) NativeMethods.DestroyIcon(active);
+            if (paused != IntPtr.Zero) NativeMethods.DestroyIcon(paused);
+        }
+    }
+
+    private static void TestNavigationEngineClearReleasesState()
+    {
+        var items = new List<TaskbarItem>
+        {
+            new() { AppId = "a", DisplayName = "A", Windows = new List<WindowEntry> { MakeWin(1, "a", "a", "A") } },
+            new() { AppId = "b", DisplayName = "B", Windows = new List<WindowEntry> { MakeWin(2, "b", "b", "B") } }
+        };
+        var engine = new NavigationEngine();
+        engine.Initialize(items, new IntPtr(2));
+        engine.SeedInitialDelta(50, -30, new AppSettings());
+        AssertEqual(1, engine.ItemIndex, "Initialized to item 1");
+
+        engine.Clear();
+        AssertEqual(0, engine.Items.Count, "Items cleared");
+        AssertEqual(0, engine.ItemIndex, "ItemIndex reset");
+        AssertEqual(0, engine.SubIndex, "SubIndex reset");
+        AssertEqual(0.0, engine.AccumX, "AccumX reset");
+        AssertEqual(0.0, engine.AccumY, "AccumY reset");
     }
 
     private static void TestSettingsRoundTrip()

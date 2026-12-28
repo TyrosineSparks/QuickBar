@@ -14,6 +14,6 @@ public sealed class WindowEntry
     public IntPtr MonitorHandle { get; init; }
     public bool IsMinimized { get; init; }
     public bool IsForeground { get; init; }
-    public ImageSource? Icon { get; init; }
+    public ImageSource? Icon { get; set; }
     public int ZOrder { get; init; }
 }

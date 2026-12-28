@@ -24,7 +24,7 @@ public sealed class TaskbarItem
     public RectInt TaskbarRectPx { get; init; } = RectInt.Empty;
     public IntPtr TaskbarMonitorHandle { get; init; }
     public bool IsPinnedOnly { get; init; }
-    public ImageSource? Icon { get; init; }
+    public ImageSource? Icon { get; set; }
     public List<WindowEntry> Windows { get; init; } = new();
     public AutomationElement? PinnedAutomationElement { get; init; }
     public AutomationElement? TaskbarButtonElement { get; init; }

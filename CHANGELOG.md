@@ -1,5 +1,19 @@
 # 更新日志 (Changelog)
 
+## [1.0.2] - 2026-12-28
+
+### 性能优化与内存瘦身
+- **移除 WinForms 与 GDI+ 运行时依赖**：使用纯 Win32 `Shell_NotifyIconW`、`CreatePopupMenu` / `TrackPopupMenuEx` 与 `CreateDIBSection` / `CreateIconIndirect` 重写系统托盘服务（支持 `TaskbarCreated` 自动重注册），并改由 `app.manifest` 原生声明 `PerMonitorV2` DPI 感知。
+- **按需延迟提取图标与有界缓存**：`CaptureSnapshot()` 不再于枚举窗口时预先调用 `WM_GETICON` 或创建 WIC 位图，仅在实际渲染标题栏、最小化卡片占位或回退栏时按需提取；图标缓存上限 64 项、文件描述缓存上限 128 项，并使用原生 `SHGetFileInfoW` 替代 `System.Drawing.Icon.ExtractAssociatedIcon`。
+- **延迟预热（75 ms）**：按下触发键后延迟 `75 ms` 再启动任务栏快照枚举，避免常规短按中键开/关标签页或快速滚轮自动翻页触发无效的 `EnumWindows` 与 UIA COM 分配；快速横滑激活时则立即取消等待并抓拍。
+- **隐藏即释放与空闲压缩**：
+  - 结束导航（提交、取消或暂停）后立即清空 `_currentSnapshot` 与 `NavigationEngine.Items`，及时释放 UIA COM 引用。
+  - `ThumbnailPopupWindow.HidePopup()` 与 `ThumbnailCaptionOverlayWindow.HideOverlay()` 清空视觉树并将窗口缩至 `1 × 1`，释放隐藏期间的大尺寸合成表面；冻结复用 `DropShadowEffect` 实例。
+  - 启用 .NET 8 内存节流运行时选项（`System.GC.ConserveMemory=9`、`System.GC.Server=false`、`System.GC.RetainVM=false`），并新增 `MemoryTrimmer` 在启动后、会话结束后及关闭设置窗口后执行空闲 GC 压缩与工作集整理。
+
+### 测试
+- 新增原生托盘/Shell 结构体尺寸与 HICON 创建测试、`NavigationEngine.Clear()` 状态释放测试，以及隐藏后重开多窗口卡片的回归校验，自动化测试增至 33 项。
+
 ## [1.0.1] - 2026-12-27
 
 ### 修复

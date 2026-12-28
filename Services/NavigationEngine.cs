@@ -63,6 +63,17 @@ internal sealed class NavigationEngine
         InitialSubIndex = SubIndex;
     }
 
+    public void Clear()
+    {
+        Items = Array.Empty<TaskbarItem>();
+        ItemIndex = 0;
+        SubIndex = 0;
+        InitialItemIndex = 0;
+        InitialSubIndex = 0;
+        _accumX = 0;
+        _accumY = 0;
+    }
+
     public void SeedInitialDelta(int dx, int dy, AppSettings settings)
     {
         int maxH = Math.Max(0, settings.HorizontalStepPx - 1);
